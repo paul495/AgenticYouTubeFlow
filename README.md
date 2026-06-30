@@ -32,8 +32,10 @@ quota are marked `RESCHEDULED` and retried after the quota reset.
 
 ```
 Front ends
-  ├─ Web console (static HTML)        paste codes + storage token, click Run
-  └─ Low-code trigger (Power Automate) pick a batch, POST to the API
+  ├─ Web console (static HTML)              paste codes + storage token, click Run
+  └─ Low-code trigger                        Power Apps button → Power Automate flow
+        (Power Apps + Power Automate +        reads Dataverse, aggregates codes,
+         Dataverse)                           POSTs one batch to the API
         │  HTTP POST { codes[], box_token }
         ▼
 FastAPI backend  (Render)
@@ -56,7 +58,7 @@ that the front end polls and renders.
 - **LLM:** Anthropic Claude for metadata summarization
 - **Data:** Turso / libSQL (three-table priority-merge lookup)
 - **Storage:** Box SDK (download), Google API client (YouTube resumable upload + OAuth)
-- **Front ends:** static HTML console; low-code (Power Automate) trigger
+- **Front ends:** static HTML console; low-code trigger (Power Apps + Power Automate + Dataverse)
 - **Deploy:** Render (free web service), env-var-injected secrets
 
 ## Project layout
@@ -127,6 +129,36 @@ value per field wins; the file ID is taken only from `storage_index`. Relevant
 columns: `media_code`, `file_id`, `synopsis`, `title`, `content_type`, `theme`,
 `category`, `language`. Adapt the names in `app/config.py` and `app/turso.py` to
 your own schema.
+
+## Low-code trigger (Power Automate + Dataverse)
+
+Besides the web console, the pipeline can be triggered from a low-code front end
+so non-developers can launch a batch from a button. The reference integration
+uses Microsoft Power Apps, Power Automate, and Dataverse:
+
+1. **Power Apps button** passes a batch selector (e.g. a schedule month) and a
+   storage access token into a Power Automate flow via `Run(...)`.
+2. **Power Automate flow**:
+   - Reads the matching rows from **Dataverse** (`List rows`, filtered by the
+     selector).
+   - Iterates the rows, extracting and de-duplicating the media codes into a
+     single array (a per-row collect → `union` aggregation).
+   - Warms the backend with a `GET /healthz` (the free Render instance sleeps
+     when idle), then issues **one** `POST /run` with the full code array and the
+     storage token.
+3. The backend validates and processes the batch exactly as it would from the
+   console, returning a `run_id`.
+
+The request body matches the console's:
+
+```json
+{ "codes": ["E-012345", "E-067890"], "box_token": "<token>", "dry_run": false }
+```
+
+Set `dry_run: true` to validate the wiring end to end (token + codes are checked,
+nothing is downloaded or published) before going live. Aggregating to a single
+`/run` call — rather than calling per row inside the loop — is what keeps it to
+one pipeline run per batch.
 
 ## Deploying on Render
 
