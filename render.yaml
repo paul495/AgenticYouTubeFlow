@@ -1,0 +1,37 @@
+# Render blueprint for the media publishing pipeline backend.
+# In the Render dashboard: New → Blueprint → point at this repo.
+services:
+  - type: web
+    name: media-pipeline
+    runtime: python
+    plan: free
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      # Comma-separated list of your frontend origin(s). Set after you deploy
+      # the frontend to Cloudflare Pages / Vercel, e.g.:
+      #   https://your-console.pages.dev
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # YouTube OAuth on an ephemeral host: paste the JSON contents as secrets.
+      #   token.json       -> YOUTUBE_TOKEN_JSON
+      #   credentials.json -> YOUTUBE_CLIENT_SECRETS_JSON
+      - key: YOUTUBE_TOKEN_JSON
+        sync: false
+      - key: YOUTUBE_CLIENT_SECRETS_JSON
+        sync: false
+      - key: YOUTUBE_CLIENT_SECRETS
+        value: credentials.json
+      - key: YOUTUBE_TOKEN_FILE
+        value: token.json
+      - key: MAX_CONCURRENCY
+        value: "3"

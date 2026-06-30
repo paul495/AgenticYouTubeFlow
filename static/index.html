@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Media Publishing Pipeline</title>
+<style>
+  :root {
+    --bg: #0e1217;
+    --panel: #161c24;
+    --panel-2: #1d2530;
+    --line: #2a3342;
+    --ink: #e6ecf2;
+    --ink-dim: #8a98a8;
+    --amber: #f2a33c;
+    --amber-soft: #f2a33c22;
+    --green: #57c08a;
+    --red: #e3675f;
+    --blue: #5aa9e6;
+    --violet: #9b8cf0;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 20px 80px; }
+
+  header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 6px; }
+  header h1 { font-size: 19px; font-weight: 650; letter-spacing: .2px; margin: 0; }
+  header .tag {
+    font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--amber); border: 1px solid var(--amber); border-radius: 999px;
+    padding: 2px 9px;
+  }
+  .sub { color: var(--ink-dim); font-size: 13px; margin: 0 0 26px; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px){ .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 18px;
+  }
+  .card h2 {
+    font-size: 12px; letter-spacing: 1.2px; text-transform: uppercase;
+    color: var(--ink-dim); margin: 0 0 12px; font-weight: 600;
+  }
+  label { display:block; font-size: 12px; color: var(--ink-dim); margin: 0 0 6px; }
+  textarea, input {
+    width: 100%; background: var(--panel-2); border: 1px solid var(--line);
+    color: var(--ink); border-radius: 8px; padding: 11px 12px; font-size: 13px;
+  }
+  textarea { min-height: 168px; resize: vertical; }
+  textarea:focus, input:focus { outline: none; border-color: var(--amber); }
+  .hint { font-size: 11px; color: var(--ink-dim); margin-top: 6px; }
+
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+  button {
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    border-radius: 8px; padding: 11px 18px; border: 1px solid transparent;
+  }
+  .primary { background: var(--amber); color: #1a1206; }
+  .primary:disabled { background: var(--panel-2); color: var(--ink-dim); cursor: not-allowed; border-color: var(--line); }
+  .ghost { background: transparent; color: var(--ink-dim); border-color: var(--line); }
+  .count { margin-left: auto; font-size: 12px; color: var(--ink-dim); }
+  .msg { font-size: 12px; margin-top: 12px; min-height: 16px; }
+  .msg.err { color: var(--red); }
+  .msg.ok { color: var(--green); }
+
+  /* status table */
+  .board { margin-top: 24px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 12px; font-size: 13px; border-bottom: 1px solid var(--line); }
+  th { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-dim); font-weight: 600; }
+  tbody tr:hover { background: var(--panel); }
+
+  /* five-stage track — the signature element */
+  .track { display: flex; gap: 4px; align-items: center; }
+  .pip {
+    width: 26px; height: 5px; border-radius: 3px; background: var(--line);
+    transition: background .3s ease;
+  }
+  .pip.done { background: var(--blue); }
+  .pip.active { background: var(--amber); animation: pulse 1.1s ease-in-out infinite; }
+  .pip.ok { background: var(--green); }
+  .pip.bad { background: var(--red); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .b-PENDING { color: var(--ink-dim); border:1px solid var(--line); }
+  .b-RUNNING { color: var(--amber); background: var(--amber-soft); }
+  .b-SUCCESS { color: var(--green); background: #57c08a1f; }
+  .b-MISSING { color: var(--violet); background: #9b8cf01f; }
+  .b-FAILED { color: var(--red); background: #e3675f1f; }
+  .b-RESCHEDULED { color: var(--blue); background: #5aa9e61f; }
+
+  td a { color: var(--amber); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  .reason { color: var(--ink-dim); font-size: 12px; }
+  .empty { color: var(--ink-dim); font-size: 13px; padding: 22px 4px; }
+
+  /* expandable per-stage timeline */
+  .code-row { cursor: pointer; }
+  .code-row .caret { display:inline-block; width: 12px; color: var(--ink-dim); transition: transform .15s; }
+  .code-row.open .caret { transform: rotate(90deg); }
+  .detail-row > td { padding: 0 12px 14px 12px; border-bottom: 1px solid var(--line); }
+  .timeline { display: flex; flex-direction: column; gap: 0; margin-left: 4px; }
+  .tl-step { display: grid; grid-template-columns: 16px 130px 70px 1fr; gap: 10px; align-items: start; padding: 6px 0; }
+  .tl-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: var(--line); }
+  .tl-dot.running { background: var(--amber); animation: pulse 1.1s ease-in-out infinite; }
+  .tl-dot.ok { background: var(--green); }
+  .tl-dot.skipped { background: var(--violet); }
+  .tl-dot.failed { background: var(--red); }
+  .tl-stage { font-size: 12px; color: var(--ink); font-weight: 600; }
+  .tl-state { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  .tl-state.running { color: var(--amber); }
+  .tl-state.ok { color: var(--green); }
+  .tl-state.skipped { color: var(--violet); }
+  .tl-state.failed { color: var(--red); }
+  .tl-detail { font-size: 12px; color: var(--ink-dim); word-break: break-word; }
+  .tl-detail a { color: var(--amber); }
+  .tl-time { font-size: 11px; color: var(--ink-dim); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Media Publishing Pipeline</h1>
+    <span class="tag">Storage → YouTube</span>
+  </header>
+  <p class="sub">Paste media codes, authorize storage access for this run, and publish each video to YouTube as unlisted.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Media codes</h2>
+      <label for="codes">One <span class="mono">E-0XXXXX</span> per line</label>
+      <textarea id="codes" class="mono" placeholder="E-012345&#10;E-067890"></textarea>
+      <div class="hint">Duplicates are removed. Anything not matching the pattern is rejected before the run starts.</div>
+    </div>
+
+    <div class="card">
+      <h2>Storage access</h2>
+      <label for="token">Storage token for this run</label>
+      <input id="token" type="password" class="mono" placeholder="Paste your storage access token" autocomplete="off" />
+      <div class="hint">The token is used only for this run and is never stored. It is verified before processing begins.</div>
+
+      <div class="row">
+        <button id="run" class="primary">Run pipeline</button>
+        <button id="retry" class="ghost" style="display:none">Retry rescheduled</button>
+        <span class="count" id="count">0 codes</span>
+      </div>
+      <div class="msg" id="msg"></div>
+    </div>
+  </div>
+
+  <div class="board card" id="board" style="display:none">
+    <h2>Run status</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:140px">Code</th>
+          <th style="width:180px">Stages</th>
+          <th style="width:130px">Status</th>
+          <th>Result</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+// ───────────────────────────────────────────────────────────────
+// Frontend runs locally (open this file or serve it on localhost).
+// Point API_BASE at your deployed Render backend:
+const API_BASE = "https://YOUR-RENDER-SERVICE.onrender.com";
+// For a fully-local setup (backend also on your machine), use instead:
+//   const API_BASE = "http://localhost:8000";
+// ───────────────────────────────────────────────────────────────
+
+const STAGES = ["resolve_metadata","fetch_box","summarize","publish"];
+const codesEl = document.getElementById("codes");
+const tokenEl = document.getElementById("token");
+const runBtn  = document.getElementById("run");
+const retryBtn = document.getElementById("retry");
+const msgEl   = document.getElementById("msg");
+const countEl = document.getElementById("count");
+const board   = document.getElementById("board");
+const rows    = document.getElementById("rows");
+let poll = null;
+let currentRunId = null;
+let lastData = null;
+
+function parseCodes(){
+  return codesEl.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+}
+function updateCount(){
+  const n = new Set(parseCodes().map(c=>c.toUpperCase())).size;
+  countEl.textContent = n + (n===1 ? " code" : " codes");
+}
+codesEl.addEventListener("input", updateCount);
+
+function setMsg(text, kind){ msgEl.textContent = text; msgEl.className = "msg " + (kind||""); }
+
+function trackHtml(stage, status){
+  let cut = STAGES.indexOf(stage);
+  return '<div class="track">' + STAGES.map((s,i)=>{
+    let cls = "pip";
+    if (status === "SUCCESS") cls += " ok";
+    else if (status === "FAILED" || status === "MISSING") {
+      if (i < cut) cls += " done"; else if (i === cut) cls += " bad";
+    } else if (status === "RUNNING") {
+      if (i < cut) cls += " done"; else if (i === cut) cls += " active";
+    } else if (i <= cut && cut >= 0) cls += " done";
+    return '<span class="'+cls+'" title="'+s+'"></span>';
+  }).join("") + '</div>';
+}
+
+function resultCell(it){
+  if (it.youtube_url) return '<a href="'+it.youtube_url+'" target="_blank" rel="noopener">'+it.youtube_url+'</a>';
+  if (it.reason) return '<span class="reason">'+escapeHtml(it.reason)+'</span>';
+  return '<span class="reason">—</span>';
+}
+function escapeHtml(s){ return (s||"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+const STAGE_LABELS = {
+  resolve_metadata: "Resolve metadata",
+  fetch_box: "Fetch from storage",
+  summarize: "Summarize",
+  publish: "Publish",
+};
+const openCodes = new Set();   // which rows are expanded (persist across polls)
+
+function linkify(text){
+  if (!text) return "";
+  const esc = escapeHtml(text);
+  return esc.replace(/(https?:\/\/[^\s)]+)/g,
+    '<a href="$1" target="_blank" rel="noopener">$1</a>');
+}
+
+function timelineHtml(steps){
+  if (!steps || !steps.length) return '<div class="tl-detail">Waiting to start…</div>';
+  return '<div class="timeline">' + steps.map(s=>`
+    <div class="tl-step">
+      <span class="tl-dot ${s.state}"></span>
+      <span class="tl-stage">${STAGE_LABELS[s.stage] || s.stage}</span>
+      <span class="tl-state ${s.state}">${s.state}</span>
+      <span class="tl-detail">${linkify(s.detail)}${s.at ? ' <span class="tl-time">'+s.at+'</span>' : ''}</span>
+    </div>`).join("") + '</div>';
+}
+
+function render(data){
+  rows.innerHTML = data.items.map(it=>{
+    const open = openCodes.has(it.ess_code);
+    const main = `
+      <tr class="code-row ${open ? "open" : ""}" data-code="${it.ess_code}">
+        <td class="mono"><span class="caret">▶</span> ${it.ess_code}</td>
+        <td>${trackHtml(it.stage, it.status)}</td>
+        <td><span class="badge b-${it.status}">${it.status}</span></td>
+        <td>${resultCell(it)}</td>
+      </tr>`;
+    const detail = open ? `
+      <tr class="detail-row" data-detail="${it.ess_code}">
+        <td colspan="4">${timelineHtml(it.steps)}</td>
+      </tr>` : "";
+    return main + detail;
+  }).join("");
+
+  // wire up expand/collapse
+  rows.querySelectorAll(".code-row").forEach(tr=>{
+    tr.addEventListener("click", ()=>{
+      const code = tr.getAttribute("data-code");
+      if (openCodes.has(code)) openCodes.delete(code); else openCodes.add(code);
+      render(lastData || data);   // re-render with the new open state
+    });
+  });
+}
+
+async function startRun(){
+  const codes = parseCodes();
+  const box_token = tokenEl.value.trim();
+  if (!codes.length) return setMsg("Add at least one code.", "err");
+  if (!box_token)    return setMsg("Paste your storage token.", "err");
+
+  runBtn.disabled = true;
+  setMsg("Verifying storage token…", "");
+  try {
+    const res = await fetch(API_BASE + "/run", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ codes, box_token })
+    });
+    const data = await res.json();
+    if (!res.ok) { setMsg(data.detail || "Could not start run.", "err"); runBtn.disabled=false; return; }
+    currentRunId = data.run_id;
+    setMsg("Running "+data.count+" codes…", "ok");
+    board.style.display = "block";
+    pollStatus(data.run_id);
+  } catch(e){
+    setMsg("Network error: "+e.message, "err"); runBtn.disabled=false;
+  }
+}
+
+function pollStatus(runId){
+  if (poll) clearInterval(poll);
+  poll = setInterval(async ()=>{
+    try {
+      const res = await fetch(API_BASE + "/status/"+runId);
+      if (!res.ok) return;
+      const data = await res.json();
+      lastData = data;
+      render(data);
+      const rescheduled = data.items.some(it => it.status === "RESCHEDULED");
+      retryBtn.style.display = rescheduled ? "inline-block" : "none";
+      if (data.done){
+        clearInterval(poll); poll=null; runBtn.disabled=false;
+        setMsg(rescheduled
+          ? "Run paused on YouTube quota. Use Retry rescheduled after the daily reset (midnight Pacific)."
+          : "Run complete.",
+          rescheduled ? "" : "ok");
+      }
+    } catch(e){ /* keep polling */ }
+  }, 1500);
+}
+
+async function retryRescheduled(){
+  if (!currentRunId) return setMsg("No run to retry.", "err");
+  const box_token = tokenEl.value.trim();
+  if (!box_token) return setMsg("Paste a current storage token to retry.", "err");
+  retryBtn.disabled = true;
+  setMsg("Verifying token and retrying…", "");
+  try {
+    const res = await fetch(API_BASE + "/retry/"+currentRunId, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ box_token, include_failed: false })
+    });
+    const data = await res.json();
+    retryBtn.disabled = false;
+    if (!res.ok) { setMsg(data.detail || "Retry failed.", "err"); return; }
+    setMsg("Retrying "+data.retrying+" codes…", "ok");
+    pollStatus(currentRunId);
+  } catch(e){
+    retryBtn.disabled = false;
+    setMsg("Network error: "+e.message, "err");
+  }
+}
+
+runBtn.addEventListener("click", startRun);
+retryBtn.addEventListener("click", retryRescheduled);
+updateCount();
+</script>
+</body>
+</html>

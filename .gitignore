@@ -1,0 +1,19 @@
+# Secrets — never commit these
+.env
+credentials.json
+token.json
+
+# Scratch / generated
+staging/
+thumbnails/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
